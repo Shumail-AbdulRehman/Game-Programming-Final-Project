@@ -96,23 +96,13 @@ namespace Switchback.Editor
         private static GameObject Car()
         {
             var root = new GameObject("Circuit GT");
-            var body = root.AddComponent<Rigidbody>();
-            body.mass = 1120f;
-            body.useGravity = false;
-            body.constraints = RigidbodyConstraints.FreezePositionY | RigidbodyConstraints.FreezeRotationX |
-                RigidbodyConstraints.FreezeRotationZ;
-            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            body.interpolation = RigidbodyInterpolation.Interpolate;
-            var hitbox = root.AddComponent<BoxCollider>();
-            hitbox.center = new Vector3(0, .20f, .02f);
-            hitbox.size = new Vector3(2.12f, 1.08f, 4.36f);
-            var grip = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(Root + "/Materials/Car Contact.asset");
+            const string materialPath = Root + "/Materials/Car Contact 2D.asset";
+            var grip = AssetDatabase.LoadAssetAtPath<PhysicsMaterial2D>(materialPath);
             if (grip == null)
             {
-                grip = new PhysicsMaterial("Car Contact") { staticFriction = .04f, dynamicFriction = .075f, bounciness = .13f };
-                AssetDatabase.CreateAsset(grip, Root + "/Materials/Car Contact.asset");
+                grip = new PhysicsMaterial2D("Car Contact") { friction = .03f, bounciness = .085f };
+                AssetDatabase.CreateAsset(grip, materialPath);
             }
-            hitbox.sharedMaterial = grip;
 
             var visual = new GameObject("Vehicle model").transform;
             visual.SetParent(root.transform, false);
@@ -202,7 +192,7 @@ namespace Switchback.Editor
             engine.playOnAwake = false;
             var audio = root.AddComponent<AudioSource>();
             audio.playOnAwake = false;
-            root.AddComponent<CarMotor>().Configure(visual, wheels, pivots, trails, engine, audio, Clip("Impact"));
+            root.AddComponent<CarMotor>().Configure(visual, wheels, pivots, trails, engine, audio, Clip("Impact"), grip);
             return root;
         }
 

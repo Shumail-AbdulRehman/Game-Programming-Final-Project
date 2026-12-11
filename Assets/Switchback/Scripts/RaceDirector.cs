@@ -44,6 +44,22 @@ namespace Switchback
         private bool drafting;
         private float firstRivalFinish = -1f;
 
+#if UNITY_EDITOR
+        public static Func<DriverInput> EditorTestInput { get; set; }
+#endif
+
+        private DriverInput PlayerCommand
+        {
+            get
+            {
+#if UNITY_EDITOR
+                if (EditorTestInput != null)
+                    return EditorTestInput();
+#endif
+                return controls.Command;
+            }
+        }
+
         public CircuitData Track => track;
         public Entry[] Grid => grid;
         public Entry[] Ranking => ranking;
@@ -87,7 +103,7 @@ namespace Switchback
                 gridCars[i].ResetAt(position, Quaternion.LookRotation(track.Direction(distance)));
                 grid[i] = new Entry(gridCars[i], new RaceProgress(track, distance, position), i);
             }
-            Physics.SyncTransforms();
+            Physics2D.SyncTransforms();
             ranking = grid.ToArray();
             UpdateRanking();
         }
@@ -97,7 +113,7 @@ namespace Switchback
             if (hasFinished)
             {
                 foreach (var driver in grid)
-                    driver.Car.gameObject.SetActive(false);
+                    driver.Car.Halt();
                 return;
             }
 
@@ -110,14 +126,14 @@ namespace Switchback
                     Play(current == 0 ? startTone : countdownTone);
                 lastCountdown = current;
                 foreach (var driver in grid)
-                    driver.Car.gameObject.SetActive(false);
+                    driver.Car.Halt();
                 return;
             }
 
             TimeElapsed += step;
             foreach (var driver in grid)
             {
-                bool pass = driver.Progress.Update(driver.Car.Body.position, TimeElapsed);
+                bool pass = driver.Progress.Update(driver.Car.Position, TimeElapsed);
                 if (driver.Id == 0 && pass && driver.Progress.NextGate == 1)
                 {
                     Play(lapTone);
@@ -193,16 +209,16 @@ namespace Switchback
         {
             if (driver.Progress.Finished)
             {
-                driver.Car.gameObject.SetActive(false);
+                driver.Car.Retire();
                 return;
             }
 
             float distance = driver.Progress.Distance;
-            Vector3 off = driver.Car.Body.position - track.Position(distance);
+            Vector3 off = driver.Car.Position - track.Position(distance);
             bool offroad = Mathf.Abs(Vector3.Dot(off, track.Right(distance))) > track.HalfWidth + .1f;
             if (driver.AI == null)
             {
-                driver.Car.Drive(controls.Command, offroad, drafting, 43f, true);
+                driver.Car.Drive(PlayerCommand, offroad, drafting, 43f, true);
                 if (off.sqrMagnitude > 55f * 55f)
                     RecoverPlayer();
             }
@@ -235,9 +251,9 @@ namespace Switchback
             {
                 if (rival.Id == 0 || rival.Car.Speed < 9f || rival.Progress.Finished)
                     continue;
-                Vector3 delta = rival.Car.transform.position - Player.Car.transform.position;
-                float front = Vector3.Dot(delta, Player.Car.transform.forward);
-                if (front > 4 && front < 17f && Mathf.Abs(Vector3.Dot(delta, Player.Car.transform.right)) < 2.5f)
+                Vector3 delta = rival.Car.Position - Player.Car.Position;
+                float front = Vector3.Dot(delta, Player.Car.Heading);
+                if (front > 4 && front < 17f && Mathf.Abs(Vector3.Dot(delta, Player.Car.Side)) < 2.5f)
                     return true;
             }
             return false;

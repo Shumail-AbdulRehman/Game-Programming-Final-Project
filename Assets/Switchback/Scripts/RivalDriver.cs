@@ -20,7 +20,7 @@ namespace Switchback
             float speed = car.Speed;
             float distance = racer.Progress.Distance;
             float targetDist = distance + 9.6f + speed * .36f;
-            Vector3 forward = car.transform.forward;
+            Vector3 forward = car.Heading;
 
             if (time >= nextChoice)
             {
@@ -31,9 +31,9 @@ namespace Switchback
                     if (ReferenceEquals(racer, rival))
                         continue;
 
-                    Vector3 delta = rival.Car.transform.position - car.transform.position;
+                    Vector3 delta = rival.Car.Position - car.Position;
                     float front = Vector3.Dot(delta, forward);
-                    float side = Vector3.Dot(delta, car.transform.right);
+                    float side = Vector3.Dot(delta, car.Side);
                     if (front > 1.4f && front < 15f && Mathf.Abs(side) < 3.5f)
                         avoidLane = side > .32f ? -2.5f : 2.5f;
                 }
@@ -42,7 +42,7 @@ namespace Switchback
             float preferred = (id - 3) * .43f + Mathf.Sin(distance * .014f + id * 2.41f) * .67f + avoidLane;
             lane = Mathf.MoveTowards(lane, preferred, Time.fixedDeltaTime * 2.45f);
             Vector3 turnTarget = track.Position(targetDist) + track.Right(targetDist) * lane;
-            Vector3 toTarget = turnTarget - car.transform.position;
+            Vector3 toTarget = turnTarget - car.Position;
             toTarget.y = 0;
             float angle = Vector3.SignedAngle(forward, toTarget, Vector3.up);
             float steer = Mathf.Clamp(angle / 30f, -1f, 1f);

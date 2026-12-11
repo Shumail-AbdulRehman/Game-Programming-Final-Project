@@ -74,6 +74,8 @@ namespace Switchback.Editor
             BuildRoad();
             BuildRaceFurniture();
             BuildSurroundings(terrain);
+            foreach (var model in world.GetComponentsInChildren<MeshRenderer>())
+                GameObjectUtility.SetStaticEditorFlags(model.gameObject, StaticEditorFlags.BatchingStatic);
         }
 
         private void BuildRoad()
@@ -152,17 +154,23 @@ namespace Switchback.Editor
             Vector3 a = circuit.Position(from) + circuit.Right(from) * side * offset;
             Vector3 b = circuit.Position(to) + circuit.Right(to) * side * offset;
             Vector3 forward = b - a;
-            var collider = new GameObject("Barrier segment").AddComponent<BoxCollider>();
+            var frame = new GameObject("Barrier segment").transform;
+            frame.SetParent(parent, false);
+            Quaternion direction = Quaternion.LookRotation(forward);
+            Vector3 center = (a + b) * .5f;
+            frame.SetPositionAndRotation(center + Vector3.up * .62f, direction);
+            var collider = new GameObject("Planar barrier").AddComponent<BoxCollider2D>();
             collider.transform.SetParent(parent, false);
-            collider.transform.SetPositionAndRotation((a + b) * .5f + Vector3.up * .62f, Quaternion.LookRotation(forward));
-            collider.size = new Vector3(.38f, 1.2f, forward.magnitude + .16f);
-            BoxVisual(collider.transform, "Upper rail", new Vector3(0, .22f, 0),
+            collider.transform.SetPositionAndRotation(new Vector3(center.x, center.z, 0f),
+                Quaternion.Euler(0f, 0f, -direction.eulerAngles.y));
+            collider.size = new Vector2(.38f, forward.magnitude + .16f);
+            BoxVisual(frame, "Upper rail", new Vector3(0, .22f, 0),
                 new Vector3(.30f, .24f, forward.magnitude + .16f), extra);
-            BoxVisual(collider.transform, "Lower rail", new Vector3(0, -.33f, 0),
+            BoxVisual(frame, "Lower rail", new Vector3(0, -.33f, 0),
                 new Vector3(.22f, .16f, forward.magnitude + .16f), dark);
-            BoxVisual(collider.transform, "Anchor post", new Vector3(0, 0, forward.magnitude * .40f),
+            BoxVisual(frame, "Anchor post", new Vector3(0, 0, forward.magnitude * .40f),
                 new Vector3(.34f, 1.27f, .40f), steel);
-            BoxVisual(collider.transform, "Reflector", new Vector3(0, .36f, 0), new Vector3(.32f, .085f, .85f), bright);
+            BoxVisual(frame, "Reflector", new Vector3(0, .36f, 0), new Vector3(.32f, .085f, .85f), bright);
         }
 
         private void BuildRaceFurniture()
@@ -403,7 +411,7 @@ namespace Switchback.Editor
             sky.SetFloat("_Exposure", circuit.Round == 1 ? .87f : 1.13f);
             RenderSettings.skybox = sky;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Palette(theme.Sky);
+            RenderSettings.ambientSkyColor = Color.Lerp(Palette(theme.Sky), Palette("74818B"), .56f);
             RenderSettings.ambientEquatorColor = Palette("73838D");
             RenderSettings.ambientGroundColor = Palette("617174");
             RenderSettings.fog = true;
@@ -414,7 +422,7 @@ namespace Switchback.Editor
             sun.type = LightType.Directional;
             sun.transform.rotation = Quaternion.Euler(circuit.Round == 1 ? 24 : 34, -38 + circuit.Round * 37, 0);
             sun.color = Palette(theme.Sun);
-            sun.intensity = circuit.Round == 1 ? 1.17f : 1.36f;
+            sun.intensity = circuit.Round == 1 ? .94f : .98f;
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = .78f;
             RenderSettings.sun = sun;
@@ -678,7 +686,7 @@ namespace Switchback.Editor
             new Theme
             {
                 Scene = "01-Redline", Name = "Redline Canyon", Region = "DESERT ROUTE", Laps = 2, Width = 8.15f,
-                Road = "5C5A5A", Ground = "AA674B", Runoff = "874830", Stripe = "D65237", Highlight = "FFBA6D",
+                Road = "575C62", Ground = "AA674B", Runoff = "874830", Stripe = "D65237", Highlight = "FFBA6D",
                 Building = "975E46", DecorA = "AA5540", DecorB = "D17C5B", DecorC = "83452F",
                 Sky = "D9A979", Fog = "E8AB84", Sun = "FFE2C0",
                 Points = Points(0,-115, 0,-18, 11,78, 78,146, 179,148, 249,71, 222,-8, 163,-41,

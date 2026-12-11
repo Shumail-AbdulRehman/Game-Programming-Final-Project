@@ -2,7 +2,6 @@ using UnityEngine;
 
 namespace Switchback
 {
-    [RequireComponent(typeof(Rigidbody), typeof(BoxCollider))]
     public sealed class CarMotor : MonoBehaviour
     {
         [SerializeField] private Transform visual;
@@ -12,14 +11,18 @@ namespace Switchback
         [SerializeField] private AudioSource engine;
         [SerializeField] private AudioSource effects;
         [SerializeField] private AudioClip impact;
-        private Rigidbody body;
+        [SerializeField] private PhysicsMaterial2D contactMaterial;
+        private Rigidbody2D body;
+        private const float RideHeight = .48f;
         private float steering;
         private float wheelSpin;
         private float collisionCooldown;
 
-        public Rigidbody Body => body;
-        public float Speed => body.linearVelocity.magnitude;
-        public float ForwardSpeed => Vector3.Dot(body.linearVelocity, transform.forward);
+        public Vector3 Position => body == null ? transform.position : World(body.position);
+        public Vector3 Heading => body == null ? transform.forward : new Vector3(GroundForward.x, 0f, GroundForward.y);
+        public Vector3 Side => Vector3.Cross(Vector3.up, Heading);
+        public float Speed => body == null ? 0f : body.linearVelocity.magnitude;
+        public float ForwardSpeed => body == null ? 0f : Vector2.Dot(body.linearVelocity, GroundForward);
         public float Nitro { get; private set; } = .52f;
         public bool Boosting { get; private set; }
         public bool Sliding { get; private set; }
@@ -27,7 +30,7 @@ namespace Switchback
         public float LastImpact { get; private set; }
 
         public void Configure(Transform model, Transform[] rollers, Transform[] steering, TrailRenderer[] rubber,
-            AudioSource motor, AudioSource bank, AudioClip crash)
+            AudioSource motor, AudioSource bank, AudioClip crash, PhysicsMaterial2D material)
         {
             visual = model;
             wheels = rollers;
@@ -36,9 +39,45 @@ namespace Switchback
             engine = motor;
             effects = bank;
             impact = crash;
+            contactMaterial = material;
         }
 
-        private void Awake() => body = GetComponent<Rigidbody>();
+        private Vector2 GroundForward
+        {
+            get
+            {
+                float angle = body.rotation * Mathf.Deg2Rad;
+                return new Vector2(-Mathf.Sin(angle), Mathf.Cos(angle));
+            }
+        }
+
+        private static Vector3 World(Vector2 world) => new Vector3(world.x, RideHeight, world.y);
+
+        private void Awake()
+        {
+            // The race is rendered in XZ. A separate XY physics rig simulates its flat driving plane.
+            var rig = new GameObject(name + " / ground physics", typeof(Rigidbody2D), typeof(BoxCollider2D),
+                typeof(CarContact));
+            body = rig.GetComponent<Rigidbody2D>();
+            body.gravityScale = 0f;
+            body.mass = 1120f;
+            body.angularDamping = 6f;
+            body.interpolation = RigidbodyInterpolation2D.Interpolate;
+            body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+            body.sleepMode = RigidbodySleepMode2D.NeverSleep;
+            var collider = rig.GetComponent<BoxCollider2D>();
+            collider.size = new Vector2(2.11f, 4.32f);
+            collider.edgeRadius = .15f;
+            collider.sharedMaterial = contactMaterial;
+            rig.GetComponent<CarContact>().Owner = this;
+            ResetAt(transform.position, transform.rotation);
+        }
+
+        private void OnDestroy()
+        {
+            if (body != null)
+                Destroy(body.gameObject);
+        }
 
         public void MarkPlayer()
         {
@@ -50,11 +89,11 @@ namespace Switchback
         public void Drive(DriverInput command, bool offroad, bool draft, float maxSpeed, bool allowReverse)
         {
             float dt = Time.fixedDeltaTime;
-            Vector3 forward = transform.forward;
-            Vector3 right = transform.right;
-            Vector3 velocity = body.linearVelocity;
-            float along = Vector3.Dot(velocity, forward);
-            float across = Vector3.Dot(velocity, right);
+            Vector2 forward = GroundForward;
+            var right = new Vector2(forward.y, -forward.x);
+            Vector2 velocity = body.linearVelocity;
+            float along = Vector2.Dot(velocity, forward);
+            float across = Vector2.Dot(velocity, right);
             float speedLimit = offroad ? 18f : maxSpeed;
 
             Sliding = command.Drift && Mathf.Abs(command.Steer) > .10f && along > 10f;
@@ -93,7 +132,7 @@ namespace Switchback
             if (Sliding)
                 yaw *= 1.35f;
             float motion = Mathf.Sign(along);
-            body.MoveRotation(body.rotation * Quaternion.Euler(0f, steering * yaw * speedWeight * motion * dt, 0f));
+            body.MoveRotation(body.rotation - steering * yaw * speedWeight * motion * dt);
 
             float grip = Sliding ? 2.15f : offroad ? 4f : 11f;
             across = Mathf.Lerp(across, 0f, 1f - Mathf.Exp(-grip * dt));
@@ -102,23 +141,32 @@ namespace Switchback
 
         public void Halt()
         {
-            body.linearVelocity = Vector3.zero;
+            body.linearVelocity = Vector2.zero;
             Boosting = false;
             Sliding = false;
         }
 
         public void ResetAt(Vector3 point, Quaternion direction)
         {
-            body.position = point;
-            body.rotation = direction;
-            transform.SetPositionAndRotation(point, direction);
+            body.position = new Vector2(point.x, point.z);
+            body.rotation = -direction.eulerAngles.y;
+            body.transform.SetPositionAndRotation(body.position, Quaternion.Euler(0f, 0f, body.rotation));
+            transform.SetPositionAndRotation(World(body.position), direction);
             Halt();
             foreach (var trail in skid)
                 trail.Clear();
         }
 
+        public void Retire()
+        {
+            body.simulated = false;
+            gameObject.SetActive(false);
+        }
+
         private void Update()
         {
+            Vector3 proxy = body.transform.position;
+            transform.SetPositionAndRotation(World(proxy), Quaternion.Euler(0f, -body.transform.eulerAngles.z, 0f));
             float kmSpeed = ForwardSpeed;
             wheelSpin += kmSpeed * (Mathf.Rad2Deg / .43f) * Time.deltaTime;
             foreach (Transform wheel in wheels)
@@ -134,13 +182,13 @@ namespace Switchback
                 mark.emitting = Sliding && Speed > 11f;
         }
 
-        private void OnCollisionEnter(Collision collision)
+        internal void Impact(float speed)
         {
-            if (!IsPlayer || Time.time < collisionCooldown || collision.relativeVelocity.magnitude < 3.7f)
+            if (!IsPlayer || Time.time < collisionCooldown || speed < 3.7f)
                 return;
             LastImpact = Time.time;
             collisionCooldown = Time.time + .20f;
-            effects.PlayOneShot(impact, Mathf.Clamp(collision.relativeVelocity.magnitude * .038f, .18f, .68f));
+            effects.PlayOneShot(impact, Mathf.Clamp(speed * .038f, .18f, .68f));
         }
     }
 }

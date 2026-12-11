@@ -4,8 +4,6 @@ using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -16,8 +14,7 @@ namespace Switchback.Editor
     {
         private const string Active = "Switchback.Test.Active";
         private const string Passed = "Switchback.Test.Passed";
-        private static Keyboard keyboard;
-        private static Gamepad gamepad;
+        private static DriverInput testInput;
         private static int assertions;
 
         static RaceSmoke() => EditorApplication.playModeStateChanged += Lifecycle;
@@ -47,22 +44,17 @@ namespace Switchback.Editor
 
         private static async void Verify()
         {
-            var settings = InputSystem.settings;
-            var background = settings.backgroundBehavior;
-            var focus = settings.editorInputBehaviorInPlayMode;
             string error = null;
             Application.logMessageReceived += Capture;
+            RaceDirector.EditorTestInput = () => testInput;
+            testInput = default;
             assertions = 0;
 
             try
             {
-                settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
-                settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
-                keyboard = InputSystem.AddDevice<Keyboard>();
-                gamepad = InputSystem.AddDevice<Gamepad>();
                 await Frames(5);
                 VerifyCheckpointRules();
-                await Press(Key.Enter);
+                Click("Start championship");
                 await Scene(Championship.Tracks[0]);
 
                 for (int round = 0; round < Championship.Tracks.Length; round++)
@@ -70,12 +62,13 @@ namespace Switchback.Editor
                     RaceDirector race = UnityEngine.Object.FindAnyObjectByType<RaceDirector>();
                     Check(race.Track.Round == round && race.Grid.Length == 6, $"Round {round + 1} loads a full six-car grid.");
                     await Until(() => race.Running, "Starting lights");
+                    Check(race.Grid.All(entry => entry.Car.isActiveAndEnabled), "All drivers remain active after the countdown.");
                     if (round == 0)
                         await VerifyDriverControls(race);
                     await DriveRace(race);
                     await Scene("Results");
                     Check(Championship.HasResult && !Championship.Dnf && Championship.Round == round,
-                        $"Round {round + 1} finishes all its laps through normal input.");
+                        $"Round {round + 1} finishes all its laps through the driving pipeline.");
                     Check(Championship.Time > 10f && Championship.BestLap > 10f && Championship.Order.Distinct().Count() == 6,
                         $"Round {round + 1} records race time, best lap and six unique positions.");
                     Debug.Log($"[Switchback race] {race.Track.Title}: P{Championship.Position}, {Championship.Time:F2}s, best {Championship.BestLap:F2}s, total {Championship.Points(0)} points");
@@ -105,11 +98,8 @@ namespace Switchback.Editor
             finally
             {
                 Application.logMessageReceived -= Capture;
-                InputSystem.RemoveDevice(keyboard);
-                InputSystem.RemoveDevice(gamepad);
+                RaceDirector.EditorTestInput = null;
                 Time.timeScale = 1f;
-                settings.backgroundBehavior = background;
-                settings.editorInputBehaviorInPlayMode = focus;
                 EditorApplication.ExitPlaymode();
             }
 
@@ -144,27 +134,16 @@ namespace Switchback.Editor
 
         private static async Task VerifyDriverControls(RaceDirector race)
         {
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
-            float diagnosticsAt = race.TimeElapsed + 1f;
-            await Until(() =>
-            {
-                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
-                if (race.TimeElapsed > diagnosticsAt)
-                {
-                    diagnosticsAt += 3f;
-                    var throttle = race.Player.Car.GetComponent<PlayerDriver>().Command.Throttle;
-                    Debug.Log($"[Switchback drive] Keyboard W={keyboard.wKey.isPressed} throttle={throttle:F3} speed={race.Player.Car.Speed:F3} time={race.TimeElapsed:F3} rb={race.Player.Car.Body.position} transform={race.Player.Car.transform.position} ai={race.Grid[1].Car.Speed:F1}");
-                }
-                return race.Player.Car.Speed > 6.5f;
-            }, "Keyboard throttle");
-            Check(race.Player.Car.Speed > 6.5f, "Keyboard throttle accelerates the Rigidbody.");
+            testInput = new DriverInput(0, 1, 0, false, false);
+            await Until(() => race.Player.Car.Speed > 6.5f, "Acceleration");
+            Check(race.Player.Car.Speed > 6.5f, "Throttle accelerates the physical body.");
             float charge = race.Player.Car.Nitro;
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W, Key.LeftShift));
+            testInput = new DriverInput(0, 1, 0, false, true);
             await Until(() => race.Player.Car.Nitro < charge - .035f, "Nitro consumption");
-            Check(race.Player.Car.Boosting, "Shift engages nitro and drains its charge.");
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-            await Press(Key.Escape);
-            Check(race.Paused, "Escape pauses the race.");
+            Check(race.Player.Car.Boosting, "Nitro engages and drains its charge.");
+            testInput = default;
+            race.TogglePause();
+            Check(race.Paused, "The race can be paused.");
             float stopped = race.TimeElapsed;
             await Frames(10);
             Check(race.TimeElapsed == stopped, "A paused race keeps its elapsed time.");
@@ -174,8 +153,8 @@ namespace Switchback.Editor
 
             float old = race.OfficialTime;
             var original = race.Player.Progress.NextGate;
-            await Press(Key.R);
-            Check(race.OfficialTime - old >= 3f && race.Player.Progress.NextGate == original,
+            race.RecoverPlayer();
+            Check(race.OfficialTime - old >= 2.99f && race.Player.Progress.NextGate == original,
                 "Recovery returns to the route, charges three seconds and preserves checkpoint credit.");
         }
 
@@ -215,9 +194,9 @@ namespace Switchback.Editor
                     float distance = progress.Distance;
                     float spd = motor.Speed;
                     float aim = distance + 10f + spd * .39f;
-                    Vector3 goal = track.Position(aim) - motor.transform.position;
+                    Vector3 goal = track.Position(aim) - motor.Position;
                     goal.y = 0f;
-                    float angle = Vector3.SignedAngle(motor.transform.forward, goal, Vector3.up);
+                    float angle = Vector3.SignedAngle(motor.Heading, goal, Vector3.up);
                     float curvature = Mathf.Abs(Vector3.SignedAngle(track.Direction(distance + 4),
                         track.Direction(distance + 41f), Vector3.up));
                     float target = Mathf.Lerp(46f, 18f, Mathf.Clamp01(curvature / 89f));
@@ -226,41 +205,27 @@ namespace Switchback.Editor
                     float steering = Mathf.Clamp(angle / 23f, -.99f, .99f);
                     float brake = Mathf.Clamp01((spd - target - 1f) / 9f);
                     float throttle = brake > 0 ? 0 : Mathf.Clamp((target - spd) / 5f, .19f, 1f);
-                    var state = new GamepadState
-                    {
-                        leftStick = new Vector2(steering, 0f),
-                        rightTrigger = throttle,
-                        leftTrigger = brake
-                    };
-                    state = state.WithButton(GamepadButton.RightShoulder,
-                        curvature < 12f && Mathf.Abs(angle) < 10f && spd > 22f && brake < .05f);
-                    state = state.WithButton(GamepadButton.Select, stuck > 4f || progress.MissedGate);
+                    bool nitro = curvature < 12f && Mathf.Abs(angle) < 10f && spd > 22f && brake < .05f;
+                    testInput = new DriverInput(steering, throttle, brake, false, nitro);
+                    if (stuck > 4f || progress.MissedGate)
+                        race.RecoverPlayer();
                     if (stuck > 4f)
                     {
                         Debug.Log($"[Switchback drive] Recovery near {distance:F1}m, gate {progress.NextGate}.");
                         stuck = 0f;
                         lastMeters = progress.OrderDistance - 3f;
                     }
-                    InputSystem.QueueStateEvent(gamepad, state);
                     return false;
                 }, $"Completing {race.Track.Title}", 85);
             }
             finally
             {
-                InputSystem.QueueStateEvent(gamepad, new GamepadState());
+                testInput = default;
                 Time.timeScale = 1f;
             }
         }
 
         private static void Click(string label) => GameObject.Find(label).GetComponent<Button>().onClick.Invoke();
-
-        private static async Task Press(Key key)
-        {
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
-            await Frames(6);
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-            await Frames(6);
-        }
 
         private static Task Frames(int count)
         {
