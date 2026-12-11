@@ -1,0 +1,35 @@
+[Switchback smoke] 01 The first circuit has two full laps and ordered checkpoints.
+[Switchback smoke] 02 Crossing the line from the grid gives no lap.
+[Switchback smoke] 03 Passing a checkpoint outside its corridor cannot advance it.
+[Switchback smoke] 04 Recovery does not manufacture checkpoint or lap credit.
+[Switchback smoke] 05 Round 1 loads a full six-car grid.
+[Switchback smoke] 06 All drivers remain active after the countdown.
+[Switchback smoke] 07 Throttle accelerates the physical body.
+[Switchback smoke] 08 Nitro engages and drains its charge.
+[Switchback smoke] 09 The race can be paused.
+[Switchback smoke] 10 A paused race keeps its elapsed time.
+[Switchback smoke] 11 Resume restores game and physics time.
+[Switchback smoke] 12 Recovery returns to the route, charges three seconds and preserves checkpoint credit.
+[Switchback smoke] 13 Round 1 finishes all its laps through the driving pipeline.
+[Switchback smoke] 14 Round 1 records race time, best lap and six unique positions.
+[Switchback race] Redline Canyon: P1, 66.54s, best 29.92s, total 10 points
+[Switchback smoke] 15 Round 2 loads a full six-car grid.
+[Switchback smoke] 16 All drivers remain active after the countdown.
+[Switchback smoke] 17 Round 2 finishes all its laps through the driving pipeline.
+[Switchback smoke] 18 Round 2 records race time, best lap and six unique positions.
+[Switchback race] Dockside Rush: P1, 114.57s, best 37.23s, total 20 points
+[Switchback smoke] 19 Round 3 loads a full six-car grid.
+[Switchback smoke] 20 All drivers remain active after the countdown.
+[Switchback smoke] 21 Round 3 finishes all its laps through the driving pipeline.
+[Switchback smoke] 22 Round 3 records race time, best lap and six unique positions.
+[Switchback race] Northpass Ridge: P1, 133.73s, best 43.64s, total 30 points
+[Switchback smoke] 23 The standings retain points from all three races.
+[Switchback smoke] 24 The live driver earned championship points.
+[Switchback smoke] 25 A new championship resets race and standings state.
+[Switchback smoke] 26 No game errors occurred in the three-race playthrough.
+[Switchback smoke] PASS — 26 assertions.
+[Switchback smoke] 01 Timing out produces DNF and awards the driver no points.
+[Switchback smoke] 02 Retry opens a fresh copy of the same race.
+[Switchback smoke] 03 Retry removes all round points before the new attempt.
+[Switchback smoke] 04 No game errors occurred in the timeout and retry test.
+[Switchback smoke] PASS — 4 timeout and retry assertions.

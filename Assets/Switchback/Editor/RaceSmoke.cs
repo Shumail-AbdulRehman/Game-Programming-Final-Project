@@ -53,6 +53,14 @@ namespace Switchback.Editor
             try
             {
                 await Frames(5);
+                if (Environment.GetCommandLineArgs().Contains("-switchback-check-dnf"))
+                {
+                    await VerifyTimeout();
+                    Check(error == null, error ?? "No game errors occurred in the timeout and retry test.");
+                    Debug.Log($"[Switchback smoke] PASS — {assertions} timeout and retry assertions.");
+                    SessionState.SetBool(Passed, true);
+                    return;
+                }
                 VerifyCheckpointRules();
                 Click("Start championship");
                 await Scene(Championship.Tracks[0]);
@@ -110,6 +118,22 @@ namespace Switchback.Editor
                 if (error == null && type is LogType.Error or LogType.Exception or LogType.Assert)
                     error = condition;
             }
+        }
+
+        private static async Task VerifyTimeout()
+        {
+            Click("Start championship");
+            await Scene(Championship.Tracks[0]);
+            Time.timeScale = 16f;
+            await Until(() => SceneManager.GetActiveScene().name == "Results", "Idle driver reaches race timeout", 35);
+            Time.timeScale = 1f;
+            await Frames(5);
+            Check(Championship.Dnf && Championship.Points(0) == 0, "Timing out produces DNF and awards the driver no points.");
+            Click("Retry race");
+            await Scene(Championship.Tracks[0]);
+            var retry = UnityEngine.Object.FindAnyObjectByType<RaceDirector>();
+            Check(!Championship.HasResult && retry.Player.Progress.CompletedLaps == 0, "Retry opens a fresh copy of the same race.");
+            Check(Enumerable.Range(0, 6).Sum(Championship.Points) == 0, "Retry removes all round points before the new attempt.");
         }
 
         private static void VerifyCheckpointRules()
