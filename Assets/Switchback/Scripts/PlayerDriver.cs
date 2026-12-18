@@ -7,7 +7,7 @@ namespace Switchback
     {
         [SerializeField] private InputActionAsset controls;
         private InputActionMap map;
-        private InputAction steer, throttle, brake, drift, boost, reset, pause;
+        private InputAction steer, throttle, brake, drift, boost, reset, pause, view;
         private RaceDirector race;
 
         public DriverInput Command => new(steer.ReadValue<float>(), throttle.ReadValue<float>(),
@@ -26,6 +26,7 @@ namespace Switchback
             boost = map.FindAction("Nitro", true);
             reset = map.FindAction("Recover", true);
             pause = map.FindAction("Pause", true);
+            view = map.FindAction("Camera", true);
         }
 
         private void OnEnable() => map.Enable();
@@ -39,6 +40,8 @@ namespace Switchback
                 race.TogglePause();
             if (reset.WasPressedThisFrame())
                 race.RecoverPlayer();
+            if (view.WasPressedThisFrame() && !race.Paused)
+                race.NextCamera();
         }
     }
 }

@@ -17,6 +17,7 @@ namespace Switchback
         private static readonly Color Paper = new Color32(239, 240, 221, 255);
         private static readonly Color Grey = new Color32(181, 204, 202, 255);
         private static readonly Color Hud = new Color32(9, 23, 28, 221);
+        private static readonly Color Danger = new Color32(247, 92, 92, 255);
         private static readonly Color Clear = new Color32(0, 0, 0, 0);
 
         [SerializeField] private ScreenKind mode;
@@ -27,6 +28,9 @@ namespace Switchback
         private RectTransform frame;
         private RectTransform nitroBar;
         private RectTransform tachBar;
+        private RectTransform conditionBar;
+        private Image conditionFill;
+        private Text conditionLabel;
         private Image boostHalo;
         private Font displayFont;
         private Font monoFont;
@@ -114,6 +118,10 @@ namespace Switchback
             Width(tachBar, Mathf.Clamp01(km / 198f) * 249);
             boostHalo.color = player.Car.Boosting ? new Color(Mint.r, Mint.g, Mint.b, .105f) : Clear;
             nitroLabel.text = player.Car.Boosting ? "NITRO ACTIVE" : $"{nitro * 100f:00}%  NITRO";
+            float condition = player.Car.Condition;
+            Width(conditionBar, condition * 249f);
+            conditionFill.color = condition < .35f ? Danger : condition < .65f ? Amber : Paper;
+            conditionLabel.text = $"{condition * 100f:00}%  CAR CONDITION";
             notice.text = race.Hint;
             raceTime.text = Clock(race.OfficialTime);
             best.text = player.Progress.BestLap > 0 ? Clock(player.Progress.BestLap) : "—";
@@ -145,11 +153,24 @@ namespace Switchback
             Text(frame, "Game description", "Six drivers. Three circuits.\nRace for the most points.", 75, 368, 505, 65, 22, Paper);
             first = Control(frame, "Start championship", 75, 469, 285, 56, () => Championship.Start(), Mint);
             Control(frame, "Quit", 374, 469, 104, 56, Application.Quit);
+            Button level = null;
+            level = Control(frame, "Difficulty", 492, 469, 236, 56, () =>
+            {
+                RaceSettings.Cycle();
+                ShowLevel();
+            });
+            ShowLevel();
+            void ShowLevel() => level.GetComponentInChildren<Text>().text = $"Difficulty: {RaceSettings.Level}";
+            for (int i = 0; i < Championship.Tracks.Length; i++)
+            {
+                LapRecording saved = LapRecords.Load(i);
+                Text(frame, "Saved best lap", saved == null ? "no record" : Clock(saved.time), 75 + i * 136.5f, 652, 130, 20, 13, Mint);
+            }
             Text(frame, "Practice", "PRACTICE A CIRCUIT", 75, 574, 380, 22, 14, Grey);
             Control(frame, "Redline", 75, 603, 125, 45, () => Championship.Start(0, true));
             Control(frame, "Dockside", 211, 603, 127, 45, () => Championship.Start(1, true));
             Control(frame, "Northpass", 348, 603, 130, 45, () => Championship.Start(2, true));
-            Text(frame, "Menu key guide", "WASD  /  SPACE DRIFT  /  SHIFT NITRO", 76, 682, 520, 24, 14, Grey);
+            Text(frame, "Menu key guide", "WASD  /  SPACE DRIFT  /  SHIFT NITRO  /  C CAMERA", 76, 688, 520, 24, 14, Grey);
         }
 
         private void RaceHud()
@@ -180,7 +201,7 @@ namespace Switchback
             minimap.Bind(race);
             Text(map, "Round number", $"ROUND {race.Track.Round + 1} / 3", 14, 194, 191, 19, 13, Mint);
 
-            var dash = Paint(frame, "Dashboard", 1064, 542, 277, 194, Hud).rectTransform;
+            var dash = Paint(frame, "Dashboard", 1064, 500, 277, 236, Hud).rectTransform;
             Paint(dash, "Dashboard accent", 0, 0, 277, 2, Mint);
             speed = Text(dash, "Speed in kilometers per hour", "000", 12, 7, 174, 95, 80, Paper, true);
             Label(dash, "KM/H", 161, 57, 70);
@@ -195,11 +216,16 @@ namespace Switchback
             nitroBar = Paint(dash, "Nitro charge", 13, 156, 139, 10, Mint).rectTransform;
             Text(dash, "Nitro binding", "SHIFT TO BOOST", 13, 174, 246, 20, 11, Grey);
 
+            conditionLabel = Text(dash, "Car condition status", "100%  CAR CONDITION", 13, 196, 249, 20, 12, Grey);
+            Paint(dash, "Condition track", 13, 218, 249, 6, Border);
+            conditionFill = Paint(dash, "Condition bar", 13, 218, 249, 6, Paper);
+            conditionBar = conditionFill.rectTransform;
+
             countdown = Text(frame, "Start and finish banner", "", 372, 172, 622, 164, 133, Mint, true, TextAnchor.MiddleCenter);
             timerLimit = Text(frame, "Time limit", "", 453, 28, 460, 23, 15, Amber, false, TextAnchor.UpperCenter);
             notice = Text(frame, "Race feedback", "", 340, 653, 690, 33, 21, Amber, true, TextAnchor.MiddleCenter);
             Paint(frame, "Control guide", 421, 703, 524, 32, Hud);
-            Text(frame, "Controls", "WASD DRIVE    SPACE DRIFT    R RECOVER    ESC PAUSE", 422, 708, 523, 22, 13,
+            Text(frame, "Controls", "WASD DRIVE   SPACE DRIFT   R RECOVER   C CAMERA   ESC PAUSE", 422, 708, 523, 22, 13,
                 Grey, false, TextAnchor.MiddleCenter);
             PausePanel();
         }
@@ -226,6 +252,11 @@ namespace Switchback
             ResultStat("FINISH", Championship.Dnf ? "DNF" : $"P{Championship.Position}", 76);
             ResultStat("RACE TIME", Clock(Championship.Time), 235);
             ResultStat("BEST LAP", Championship.BestLap > 0 ? Clock(Championship.BestLap) : "—", 438);
+            if (Championship.NewRecord)
+            {
+                Paint(frame, "Record badge", 438, 421, 172, 32, Mint);
+                Text(frame, "New record", "NEW LAP RECORD", 438, 421, 172, 32, 17, Ink, false, TextAnchor.MiddleCenter);
+            }
             if (overall)
                 ResultStat("SERIES RANK", $"P{Array.IndexOf(board, 0) + 1}", 646);
 

@@ -24,6 +24,7 @@ namespace Switchback
         public float OrderDistance { get; private set; }
         public float BestLap { get; private set; }
         public float LastLap { get; private set; }
+        public float LapStarted => lapStarted;
         public float FinishTime { get; private set; }
         public int CompletedLaps { get; private set; }
         public int NextGate { get; private set; } = 1;

@@ -32,6 +32,8 @@ namespace Switchback.Editor
             SavePrefab(Flag());
             SavePrefab(Checkpoint());
             SavePrefab(RecoveryMarker());
+            foreach (GameObject item in ItemWorkshop.Prefabs())
+                SavePrefab(item);
             AssetDatabase.SaveAssets();
 
             NewScene();
@@ -64,7 +66,15 @@ namespace Switchback.Editor
                 view.nearClipPlane = .14f;
                 view.farClipPlane = 920;
                 view.clearFlags = CameraClearFlags.Skybox;
-                cam.GetComponent<ChaseCamera>().Configure(grid[0], circuit);
+                var chase = cam.GetComponent<ChaseCamera>();
+                chase.Configure(grid[0], circuit);
+                race.ConfigureExtras(ItemWorkshop.Populate(circuit), ItemWorkshop.Ghost(), chase,
+                    new[] { 1f, .80f, .86f }[round]);
+                ItemWorkshop.Weather(round, cam.transform);
+                var music = new GameObject("Music").AddComponent<AudioSource>();
+                music.clip = Clip("Music");
+                music.loop = true;
+                music.volume = .20f;
                 MakeScreen(ScreenKind.Race, race);
                 Save(Scenes[round + 1]);
             }
@@ -193,6 +203,7 @@ namespace Switchback.Editor
             var audio = root.AddComponent<AudioSource>();
             audio.playOnAwake = false;
             root.AddComponent<CarMotor>().Configure(visual, wheels, pivots, trails, engine, audio, Clip("Impact"), grip);
+            ItemWorkshop.AddCarEffects(root, Clip);
             return root;
         }
 
@@ -319,6 +330,10 @@ namespace Switchback.Editor
             road.filterMode = FilterMode.Trilinear;
             road.anisoLevel = 8;
             road.SaveAndReimport();
+            var dot = (TextureImporter)AssetImporter.GetAtPath(Root + "/Art/SoftDot.png");
+            dot.alphaIsTransparency = true;
+            dot.wrapMode = TextureWrapMode.Clamp;
+            dot.SaveAndReimport();
         }
 
         private static InputActionAsset Controls()
@@ -342,6 +357,7 @@ namespace Switchback.Editor
                 nitro.AddBinding("<Keyboard>/rightShift");
                 nitro.AddBinding("<Gamepad>/rightShoulder");
                 driving.AddAction("Recover", InputActionType.Button, "<Keyboard>/r").AddBinding("<Gamepad>/select");
+                driving.AddAction("Camera", InputActionType.Button, "<Keyboard>/c").AddBinding("<Gamepad>/buttonNorth");
                 driving.AddAction("Pause", InputActionType.Button, "<Keyboard>/escape").AddBinding("<Gamepad>/start");
                 File.WriteAllText(InputPath, asset.ToJson());
                 UnityEngine.Object.DestroyImmediate(asset);

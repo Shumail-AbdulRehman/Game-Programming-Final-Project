@@ -18,6 +18,7 @@ namespace Switchback
         public static bool Dnf { get; private set; }
         public static float Time { get; private set; }
         public static float BestLap { get; private set; }
+        public static bool NewRecord { get; private set; }
         public static int[] Order { get; private set; }
         public static int Position => Array.IndexOf(Order, 0) + 1;
         public static bool Final => Practice || Round == Tracks.Length - 1;
@@ -30,13 +31,14 @@ namespace Switchback
             Load(round);
         }
 
-        public static void Submit(int round, int[] order, bool dnf, float elapsed, float bestLap)
+        public static void Submit(int round, int[] order, bool dnf, float elapsed, float bestLap, bool record)
         {
             Round = round;
             Order = order;
             Dnf = dnf;
             Time = elapsed;
             BestLap = bestLap;
+            NewRecord = record;
             HasResult = true;
             if (!Practice)
             {

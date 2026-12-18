@@ -30,6 +30,13 @@ namespace Switchback
         [SerializeField] private AudioSource audioBank;
         [SerializeField] private AudioClip countdownTone, startTone, lapTone, finishTone, recoverTone;
 
+        [SerializeField] private TrackItem[] items;
+        [SerializeField] private GhostLap ghost;
+        [SerializeField] private ChaseCamera chase;
+        [SerializeField, Range(.5f, 1f)] private float weatherGrip = 1f;
+
+        private bool lapClean = true;
+        private bool newRecord;
         private Entry[] grid;
         private Entry[] ranking;
         private int[] finalOrder;
@@ -70,6 +77,10 @@ namespace Switchback
         public bool Running => remainingCountdown <= 0f && !hasFinished;
         public bool Ended => hasFinished;
         public bool Drafting => drafting;
+        public TrackItem[] Items => items;
+        public GhostLap Ghost => ghost;
+        public ChaseCamera Chase => chase;
+        public float WeatherGrip => weatherGrip;
         public int Countdown => Mathf.CeilToInt(remainingCountdown);
         public int Position => Array.IndexOf(ranking, Player) + 1;
         public string Hint => UnityEngine.Time.time < hintUntil ? hint : DefaultHint();
@@ -90,6 +101,20 @@ namespace Switchback
             recoverTone = cues[4];
         }
 
+        public void ConfigureExtras(TrackItem[] roadItems, GhostLap ghostCar, ChaseCamera view, float roadGrip)
+        {
+            items = roadItems;
+            ghost = ghostCar;
+            chase = view;
+            weatherGrip = roadGrip;
+        }
+
+        public void NextCamera()
+        {
+            chase.NextView();
+            Say($"CAMERA  /  {chase.View.ToString().ToUpperInvariant()}", 1.2f);
+        }
+
         private void Start()
         {
             Time.timeScale = 1f;
@@ -100,12 +125,14 @@ namespace Switchback
             {
                 float distance = GridDistance(i);
                 Vector3 position = track.Position(distance) + track.Right(distance) * GridLane(i) + Vector3.up * .48f;
+                gridCars[i].Grip = weatherGrip;
                 gridCars[i].ResetAt(position, Quaternion.LookRotation(track.Direction(distance)));
                 grid[i] = new Entry(gridCars[i], new RaceProgress(track, distance, position), i);
             }
             Physics2D.SyncTransforms();
             ranking = grid.ToArray();
             UpdateRanking();
+            ghost.Begin(track.Round);
         }
 
         private void FixedUpdate()
@@ -137,7 +164,12 @@ namespace Switchback
                 if (driver.Id == 0 && pass && driver.Progress.NextGate == 1)
                 {
                     Play(lapTone);
-                    if (!driver.Progress.Finished)
+                    bool record = ghost.FinishLap(driver.Progress.LastLap, lapClean);
+                    newRecord |= record;
+                    lapClean = true;
+                    if (record)
+                        Say($"NEW LAP RECORD  /  {driver.Progress.LastLap:0.00} SEC", 3f);
+                    else if (!driver.Progress.Finished)
                         Say(driver.Progress.CompletedLaps == track.Laps - 1 ? "FINAL LAP" : $"LAP {driver.Progress.CompletedLaps + 1} STARTED");
                 }
                 if (driver.Id != 0 && driver.Progress.Finished && firstRivalFinish < 0f)
@@ -150,6 +182,7 @@ namespace Switchback
                 return;
             }
 
+            ghost.Tick(TimeElapsed - Player.Progress.LapStarted, Player.Car);
             drafting = IsDrafting();
             foreach (var driver in grid)
                 Drive(driver);
@@ -188,6 +221,8 @@ namespace Switchback
                 return;
             recoveryAt = Time.time + .65f;
             racePenalty += 3f;
+            lapClean = false;
+            Player.Car.RepairTo(.6f);
             Recover(Player, 0f);
             Say("RECOVERED  /  +3 SEC TO RACE TIME");
             Play(recoverTone);
@@ -224,8 +259,8 @@ namespace Switchback
             }
             else
             {
-                var command = driver.AI.Decide(track, driver, grid, TimeElapsed);
-                driver.Car.Drive(command, offroad, false, 39.5f + driver.Id * .53f, false);
+                var command = driver.AI.Decide(track, driver, grid, items, TimeElapsed);
+                driver.Car.Drive(command, offroad, false, (39.5f + driver.Id * .53f) * RaceSettings.RivalPace, false);
                 if (driver.AI.NeedsRecovery || off.sqrMagnitude > 38f * 38f)
                 {
                     Recover(driver, driver.Id % 2 == 0 ? -3.8f : 3.8f);
@@ -284,7 +319,7 @@ namespace Switchback
             if (dnf)
                 finalOrder = finalOrder.Where(id => id != 0).Append(0).ToArray();
 
-            Championship.Submit(track.Round, finalOrder, dnf, OfficialTime, Player.Progress.BestLap);
+            Championship.Submit(track.Round, finalOrder, dnf, OfficialTime, Player.Progress.BestLap, newRecord);
             Say(dnf ? "OUT OF TIME" : "CHEQUERED FLAG", 3f);
             Play(finishTone);
             StartCoroutine(Debrief());
@@ -300,6 +335,14 @@ namespace Switchback
         {
             if (Player.Progress.MissedGate)
                 return "CHECKPOINT MISSED  /  TURN BACK OR PRESS R";
+            if (Player.Car.Speed > 5f && Vector3.Dot(Player.Car.Heading, track.Direction(Player.Progress.Distance)) < -.35f)
+                return "WRONG WAY  /  TURN AROUND";
+            if (Player.Car.Slipping)
+                return "OIL  /  HOLD IT STEADY";
+            if (Player.Car.OnBoostPad)
+                return "BOOST PAD";
+            if (Player.Car.Condition < .35f)
+                return "CAR DAMAGED  /  FIND A REPAIR KIT";
             if (drafting)
                 return "SLIPSTREAM  /  NITRO CHARGING";
             if (Player.Car.Sliding)
