@@ -49,6 +49,11 @@ namespace Switchback.Editor
             RaceDirector.EditorTestInput = () => testInput;
             testInput = default;
             assertions = 0;
+            // Keep the player's own records and difficulty out of the test.
+            LapRecords.Profile = "test";
+            Difficulty savedLevel = RaceSettings.Level;
+            RaceSettings.Level = Difficulty.Normal;
+            DeleteTestRecords();
 
             try
             {
@@ -62,6 +67,9 @@ namespace Switchback.Editor
                     return;
                 }
                 VerifyCheckpointRules();
+                Click("Difficulty");
+                Check(RaceSettings.Level == Difficulty.Hard && RaceSettings.RivalPace > 1f, "The menu changes the difficulty.");
+                RaceSettings.Level = Difficulty.Normal;
                 Click("Start championship");
                 await Scene(Championship.Tracks[0]);
 
@@ -72,9 +80,18 @@ namespace Switchback.Editor
                     await Until(() => race.Running, "Starting lights");
                     Check(race.Grid.All(entry => entry.Car.isActiveAndEnabled), "All drivers remain active after the countdown.");
                     if (round == 0)
+                    {
                         await VerifyDriverControls(race);
+                        await VerifyItemsAndDamage(race);
+                    }
+                    rivalStates.Clear();
                     await DriveRace(race);
                     await Scene("Results");
+                    Check(rivalStates.Contains(RivalState.Overtaking) && rivalStates.Contains(RivalState.Collecting)
+                        && rivalStates.Contains(RivalState.Avoiding), "Rivals overtake, collect items and avoid oil during the race.");
+                    LapRecording saved = LapRecords.Load(round);
+                    Check(saved != null && saved.time >= Championship.BestLap - .01f && saved.samples.Count > 50 && (round == 0 || ghostSeen),
+                        "The best clean lap is saved and replayed by the ghost car.");
                     Check(Championship.HasResult && !Championship.Dnf && Championship.Round == round,
                         $"Round {round + 1} finishes all its laps through the driving pipeline.");
                     Check(Championship.Time > 10f && Championship.BestLap > 10f && Championship.Order.Distinct().Count() == 6,
@@ -107,6 +124,9 @@ namespace Switchback.Editor
             {
                 Application.logMessageReceived -= Capture;
                 RaceDirector.EditorTestInput = null;
+                DeleteTestRecords();
+                LapRecords.Profile = "player";
+                RaceSettings.Level = savedLevel;
                 Time.timeScale = 1f;
                 EditorApplication.ExitPlaymode();
             }
@@ -182,6 +202,82 @@ namespace Switchback.Editor
                 "Recovery returns to the route, charges three seconds and preserves checkpoint credit.");
         }
 
+        private static readonly System.Collections.Generic.HashSet<RivalState> rivalStates = new();
+        private static bool ghostSeen;
+
+        private static void DeleteTestRecords()
+        {
+            for (int i = 0; i < Championship.Tracks.Length; i++)
+                System.IO.File.Delete(LapRecords.PathFor(i));
+        }
+
+        private static async Task VerifyItemsAndDamage(RaceDirector race)
+        {
+            CarMotor car = race.Player.Car;
+            race.NextCamera();
+            race.NextCamera();
+            await Frames(5);
+            Check(race.Chase.View == CameraView.Bonnet, "The camera changes to the bonnet view.");
+            race.NextCamera();
+
+            // Drive into a side barrier to check that a crash damages the car.
+            float at = race.Player.Progress.Distance;
+            car.ResetAt(race.Track.Position(at) + Vector3.up * .48f, Quaternion.LookRotation(race.Track.Right(at)));
+            testInput = new DriverInput(0, 1, 0, false, false);
+            await Until(() => car.Condition < 1f, "Crash damage", 8);
+            testInput = default;
+            Check(car.LastImpact > 0f && car.Condition > 0f, "Hitting a barrier damages the car.");
+            float damaged = car.Condition;
+
+            // The zones are moved under the car so the real physics triggers do the work.
+            TrackItem repair = await Place(race, ItemKind.Repair);
+            await Until(() => car.Condition > damaged, "Repair kit");
+            Check(!repair.Available, "A repair kit fixes the car and is used up.");
+            await Frames(8);
+            Check(repair.GetComponent<Animator>().GetCurrentAnimatorStateInfo(0).IsName("Taken"), "The Animator plays the collected clip.");
+            float charge = car.Nitro;
+            await Place(race, ItemKind.Nitro);
+            await Until(() => car.Nitro > charge + .1f || car.Nitro > .99f, "Nitro cell");
+            Check(true, "A nitro cell charges the boost.");
+            await Place(race, ItemKind.Oil);
+            await Until(() => car.Slipping, "Oil slick");
+            Check(true, "Oil makes the car lose grip.");
+            car.ResetAt(race.Track.Position(at) + Vector3.up * .48f, Quaternion.LookRotation(race.Track.Direction(at)));
+            await Place(race, ItemKind.BoostPad);
+            await Until(() => car.Speed > 12f, "Boost pad");
+            Check(car.OnBoostPad, "A boost pad launches the car without throttle.");
+            await Until(() => !car.OnBoostPad, "Boost pad ending");
+            race.RecoverPlayer();
+        }
+
+        // Rivals drive through the same spot, so one may take the item first. That is fair play and the test
+        // uses the next item. If the player's car is never detected, the test still fails.
+        private static async Task<TrackItem> Place(RaceDirector race, ItemKind kind)
+        {
+            CarMotor player = race.Player.Car;
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                TrackItem item = null;
+                await Until(() => (item = race.Items.FirstOrDefault(i => i.Kind == kind && i.Available)) != null, $"{kind} available", 10);
+                Transform zone = GameObject.Find(item.name + " / trigger zone").transform;
+                Vector3 home = zone.position, car = player.Position;
+                bool byPlayer = false;
+                void Listen(CarMotor toucher) => byPlayer |= toucher == player;
+                item.Touched += Listen;
+                zone.position = new Vector3(car.x, car.z, 0f);
+                float end = Time.time + .3f;
+                await Until(() => byPlayer || !item.Available || Time.time >= end, "Trigger contact");
+                zone.position = home;
+                item.Touched -= Listen;
+                if (byPlayer)
+                    return item;
+                if (item.Available)
+                    break;
+                Debug.Log($"[Switchback smoke] A rival took the {kind} item first, trying the next one.");
+            }
+            throw new InvalidOperationException($"The player's car did not touch the {kind} item.");
+        }
+
         private static async Task DriveRace(RaceDirector race)
         {
             int lastLap = 0;
@@ -196,6 +292,9 @@ namespace Switchback.Editor
                     if (race.Ended)
                         return true;
 
+                    foreach (RaceDirector.Entry rival in race.Grid.Skip(1))
+                        rivalStates.Add(rival.AI.State);
+                    ghostSeen |= race.Ghost.Visible;
                     RaceProgress progress = race.Player.Progress;
                     CarMotor motor = race.Player.Car;
                     float elapsed = race.TimeElapsed - lastTime;
