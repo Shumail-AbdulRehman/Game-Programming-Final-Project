@@ -1,11 +1,20 @@
-# LinkedIn showcase draft
+# LinkedIn post
 
-For our Game Programming semester project, we built **Switchback Circuit**, a 3D arcade racing championship in Unity and C#.
+🏁 Our Game Programming semester project is complete: **Switchback Circuit**, a 3D arcade racing game.
 
-The game spans eight laps and three original circuits. It features five AI rivals, drafting, drift-charged nitro, ordered checkpoints, a live minimap, and a standings table that carries points across rounds. Each track has a distinct setting and layout, including a desert canyon, an industrial port, and an alpine ridge.
+You race five AI rivals across three tracks: a desert canyon, a rainy port and a snowy mountain. The most points after three races wins.
 
-We used Unity Rigidbody physics for car contacts and a sampled centreline for AI steering, speed planning, and race progress. Testing the full championship helped us find the interactions between driving, checkpoint timing, and how rival positions are ranked.
+Main features:
+🚗 Drifting, nitro and crash damage
+🤖 AI rivals that overtake, block and collect items
+👻 A ghost car that replays your best lap
+🌧️ Weather that changes the grip
 
-Source — https://github.com/Shumail-AbdulRehman/switchback-circuit-unity
+Built with Unity 6 and C#. We learned a lot about car physics, AI driving and testing a full game.
 
-#Unity #GameDevelopment #CSharp #GameProgramming #RacingGame #StudentProject
+Team: Shumail Abdul Rehman, Muhammad Ali, Sudais Maqsood
+
+💻 Code: https://github.com/Shumail-AbdulRehman/Game-Programming-Final-Project
+🎮 Play: https://shumail-abdulrehman.itch.io/racing-game
+
+#Unity #GameDevelopment #CSharp #GameProgramming #StudentProject
